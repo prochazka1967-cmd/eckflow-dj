@@ -1,0 +1,32 @@
+{
+  "name": "deckflow-dj",
+  "productName": "DeckFlow DJ",
+  "version": "1.0.0",
+  "description": "DeckFlow DJ – DJ aplikace pro Windows",
+  "author": "Jan Procházka",
+  "main": "main.js",
+  "private": true,
+  "devDependencies": {
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "cz.prochazka.deckflow",
+    "productName": "DeckFlow DJ",
+    "asar": false,
+    "files": ["main.js", "www/**/*"],
+    "directories": { "output": "dist" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "icon.png" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DeckFlow DJ",
+      "artifactName": "DeckFlow-DJ-Setup.exe",
+      "installerLanguages": ["cs_CZ"],
+      "language": "1029"
+    }
+  }
+}

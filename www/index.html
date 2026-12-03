@@ -2383,7 +2383,7 @@ const MIDI = {
   dialog() {
     const ins = this.inputs(), n = Object.keys(this.map).length;
     modal(`<h3>MIDI kontrolér</h3>
-    <p class="note">Připojte DJ kontrolér (Pioneer DDJ-200/400/FLX4, Hercules, Reloop…) kabelem přes USB OTG. V aplikaci APK funguje přímo, v prohlížeči jen v Chrome. Ovládání se přiřazuje funkcí <b>MIDI Learn</b>: klepnete na prvek v aplikaci a pohnete prvkem na kontroléru.</p>
+    <p class="note">Připojte DJ kontrolér (Pioneer DDJ-200/400/FLX4, Hercules, Reloop…) kabelem přes USB OTG. V aplikaci pro Android (APK) a Windows funguje přímo, v prohlížeči jen v Chrome. Ovládání se přiřazuje funkcí <b>MIDI Learn</b>: klepnete na prvek v aplikaci a pohnete prvkem na kontroléru.</p>
     <div class="fr"><label>Stav</label><span>${this.acc ? (ins.length ? ins.map(esc).join(', ') : 'žádné zařízení nepřipojeno') : 'MIDI není zapnuté'}</span></div>
     <div class="fr"><label>Přiřazení</label><span>${n} prvků</span></div>
     <div class="fr"><label>Jog: kroků na otáčku</label><input id="mjt" type="number" value="${this.ticks}" style="width:90px"><span class="note">(Pioneer DDJ ≈ 720, jiné kontroléry 128–1024)</span></div>
@@ -2419,6 +2419,7 @@ async function settingsDialog() {
     <option value="device" ${outs.length > 1 ? '' : 'disabled'}>Sluchátka na samostatném zařízení</option></select></div>
   <div class="fr"><label>Zařízení pro reproduktory</label><select id="smsink" ${ctx.setSinkId ? '' : 'disabled'}>${dopt(SET.masterSink)}</select></div>
   <div class="fr"><label>Zařízení pro sluchátka</label><select id="spsink">${dopt(SET.phonesSink)}</select></div>
+  ${outs.length && outs.every(o => !o.label) && navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? '<div class="fr"><label></label><button id="slab">Zobrazit názvy zvukových zařízení</button></div>' : ''}
   <p class="note">Latence výstupu: ${((ctx.baseLatency || 0) * 1000).toFixed(0)} ms + ${((ctx.outputLatency || 0) * 1000).toFixed(0)} ms · vzorkovací frekvence ${ctx.sampleRate} Hz · max. kanálů ${ctx.destination.maxChannelCount}. Názvy zařízení se v některých prohlížečích zobrazí až po povolení mikrofonu.</p>
   <div class="fr"><label>Automatická hlasitost (auto-gain)</label><input type="checkbox" id="sag" ${SET.autoGain ? 'checked' : ''}></div>
   <div class="fr"><label>Kvantizace (cue, smyčky, skoky)</label><input type="checkbox" id="sq" ${SET.quantize ? 'checked' : ''}></div>
@@ -2430,6 +2431,7 @@ async function settingsDialog() {
   <div class="fr"><label>Úložiště knihovny</label><span>${est}</span></div>
   <div class="acts"><button onclick="closeModal()">Zrušit</button><button id="sok" style="background:var(--acc);color:#000;font-weight:700">Uložit</button></div>`, b => {
     $('#sout', b).value = SET.outMode;
+    const sl = $('#slab', b); if (sl) sl.onclick = async () => { try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(t => t.stop()); } catch (e) { } settingsDialog(); };
     $('#sok', b).onclick = async () => {
       SET.outMode = $('#sout').value; SET.masterSink = $('#smsink').value; SET.phonesSink = $('#spsink').value;
       SET.autoGain = $('#sag').checked; SET.quantize = $('#sq').checked; SET.loadLock = $('#sll').checked; SET.pitchRange = parseFloat($('#spr').value);

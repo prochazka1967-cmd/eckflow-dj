@@ -1,4 +1,4 @@
-name: Sestavit APK
+name: Sestavit aplikace (Android + Windows)
 on:
   push:
     branches: [main]
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: write
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -47,11 +47,51 @@ jobs:
         with:
           name: deckflow-dj-apk
           path: deckflow-dj.apk
-      - name: Vydání (Release) s APK
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 20 }
+      - name: AI model (Demucs) a ONNX Runtime
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ai" && cd "$RUNNER_TEMP/ai" && npm init -y >/dev/null
+          npm install --no-save --ignore-scripts demucs@1.0.0 onnxruntime-web@1.31.1
+          D="$GITHUB_WORKSPACE/www/stems"
+          cp node_modules/demucs/htdemucs.onnx "$D/"
+          cp node_modules/onnxruntime-web/dist/ort.webgpu.min.js "$D/"
+          cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm "$D/"
+      - name: Sestavení instalátoru pro Windows
+        shell: bash
+        working-directory: desktop
+        run: |
+          npm install
+          rm -rf www && cp -r ../www www
+          npx electron-builder --win --x64 --publish never -c.extraMetadata.version=1.0.${{ github.run_number }}
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deckflow-dj-windows
+          path: desktop/dist/DeckFlow-DJ-Setup.exe
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: ls -la out
+      - name: Vydání (Release) – Android + Windows
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: DeckFlow DJ 1.0.${{ github.run_number }}
-          body: Stáhněte soubor deckflow-dj.apk níže a otevřete ho v telefonu nebo tabletu.
-          files: deckflow-dj.apk
+          body: |
+            **Android:** stáhněte `deckflow-dj.apk` a otevřete ho v telefonu nebo tabletu.
+            **Windows 11:** stáhněte `DeckFlow-DJ-Setup.exe` a spusťte instalaci (při varování SmartScreen zvolte „Další informace“ → „Přesto spustit“).
+          files: |
+            out/deckflow-dj.apk
+            out/DeckFlow-DJ-Setup.exe
           make_latest: true
