@@ -241,7 +241,7 @@ body.learn #learnbar{display:flex}
     <button id="bLock" class="hidephone" title="Zámek načtení na hrající deck">🔒 LOAD LOCK</button>
     <button id="bQuant" class="hidephone" title="Kvantizace cue a smyček na doby">Q</button>
     <span class="sp"></span>
-    <button id="bRec" title="Nahrávání setu">● REC</button><span id="recTime">0:00</span>
+    <span id="aiStat" hidden style="font-size:12px;color:var(--warn);white-space:nowrap"></span><button id="bRec" title="Nahrávání setu">● REC</button><span id="recTime">0:00</span>
     <button id="bMidi" title="MIDI kontrolér">MIDI</button>
     <button id="bTheme" title="Barevný režim">◐</button>
     <button id="bSet" title="Nastavení">⚙</button>
@@ -312,11 +312,16 @@ class DeckProcessor extends AudioWorkletProcessor {
     this.heads = [{ s: 0, ph: 0, on: false }, { s: 0, ph: HALF, on: false }];
     this.klActive = false;
     this.cnt = 0;
+    // AI stems (Int16): vocals + drums; instrumental rest = mix - vocals - drums
+    this.VL = this.VR = this.DL = this.DR = null; this.stemOn = false;
+    this.gv = 1; this.gd = 1; this.gi = 1; this.tv = 1; this.td = 1; this.ti = 1;
     this.port.onmessage = (e) => this.msg(e.data);
   }
   msg(m) {
     switch (m.t) {
-      case 'load': this.L = m.L; this.R = m.R; this.len = m.len; this.pos = m.pos || 0; this.playing = false; this.speed = 0; this.loopOn = false; this.slip = false; this.klActive = false; break;
+      case 'stems': this.VL = m.VL; this.VR = m.VR; this.DL = m.DL; this.DR = m.DR; break;
+      case 'stemgain': this.tv = m.v; this.td = m.d; this.ti = m.i; break;
+      case 'load': this.VL = this.VR = this.DL = this.DR = null; this.L = m.L; this.R = m.R; this.len = m.len; this.pos = m.pos || 0; this.playing = false; this.speed = 0; this.loopOn = false; this.slip = false; this.klActive = false; break;
       case 'unload': this.L = this.R = null; this.len = 0; this.pos = 0; this.playing = false; break;
       case 'play': this.playing = !!m.on; this.braking = false; if (!m.on && m.hard) this.speed = 0; break;
       case 'seek': this.pos = Math.max(0, Math.min(this.len - 1, m.pos)); this.klActive = false; if (this.scratch) this.scratchTarget = this.pos; break;
@@ -334,6 +339,17 @@ class DeckProcessor extends AudioWorkletProcessor {
   }
   report(ended) {
     this.port.postMessage({ t: 'pos', p: this.pos, s: this.speed, pl: this.playing, sh: this.shadow, ended: !!ended });
+  }
+  cs(i, ch) { // composite sample with stem gains
+    const S = 1 / 32767;
+    if (ch) return this.gi * this.R[i] + (this.gv - this.gi) * (this.VR[i] || 0) * S + (this.gd - this.gi) * (this.DR[i] || 0) * S;
+    return this.gi * this.L[i] + (this.gv - this.gi) * (this.VL[i] || 0) * S + (this.gd - this.gi) * (this.DL[i] || 0) * S;
+  }
+  rdc(p, ch) {
+    const i = Math.floor(p); if (i < 1 || i >= this.len - 2) return (i >= 0 && i < this.len) ? this.cs(i, ch) : 0;
+    const f = p - i, y0 = this.cs(i - 1, ch), y1 = this.cs(i, ch), y2 = this.cs(i + 1, ch), y3 = this.cs(i + 2, ch);
+    const c1 = 0.5 * (y2 - y0), c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3, c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+    return ((c3 * f + c2) * f + c1) * f + y1;
   }
   rd(A, p) { // cubic hermite
     const i = Math.floor(p); if (i < 1 || i >= this.len - 2) return (i >= 0 && i < this.len) ? A[i] : 0;
@@ -377,8 +393,14 @@ class DeckProcessor extends AudioWorkletProcessor {
       this.heads[1].s = this.pos - HALF; this.heads[1].ph = HALF;
     } else if (!useKL) this.klActive = false;
 
+    const hasSt = !!this.VL;
+    if (hasSt) this.stemOn = !(this.tv === 1 && this.td === 1 && this.ti === 1 && Math.abs(this.gv - 1) + Math.abs(this.gd - 1) + Math.abs(this.gi - 1) < 1e-4);
+    else this.stemOn = false;
+    const st = this.stemOn;
     for (let i = 0; i < N; i++) {
       this.speed += (target - this.speed) * k;
+      if (st) { this.gv += (this.tv - this.gv) * 0.003; this.gd += (this.td - this.gd) * 0.003; this.gi += (this.ti - this.gi) * 0.003; }
+      else if (!hasSt) { this.gv = this.gd = this.gi = 1; }
       let l, r;
       if (this.klActive) {
         l = 0; r = 0;
@@ -391,11 +413,11 @@ class DeckProcessor extends AudioWorkletProcessor {
             H.s = this.bestStart(tgt, ref); H.ph = 0;
           }
           const w = WIN[H.ph], ip = H.s + H.ph;
-          if (ip >= 0 && ip < this.len) { l += w * L[ip | 0]; r += w * R[ip | 0]; }
+          if (ip >= 0 && ip < this.len) { if (st) { l += w * this.cs(ip | 0, 0); r += w * this.cs(ip | 0, 1); } else { l += w * L[ip | 0]; r += w * R[ip | 0]; } }
           H.ph++;
         }
       } else {
-        l = this.rd(L, this.pos); r = this.rd(R, this.pos);
+        if (st) { l = this.rdc(this.pos, 0); r = this.rdc(this.pos, 1); } else { l = this.rd(L, this.pos); r = this.rd(R, this.pos); }
       }
       oL[i] = l; if (oR !== oL) oR[i] = r;
       this.pos += this.speed;
@@ -974,6 +996,7 @@ class Deck {
     if (cue == null) { const per = 60 / meta.bpm; let fb = meta.offset + Math.floor(((meta.startTime || 0) - meta.offset) / per + 0.05) * per; if (fb < 0) fb += per; cue = Math.abs(fb - (meta.startTime || 0)) < per * 0.6 ? fb : (meta.startTime || 0); }
     this.cue = cue * this.sr;
     this.send({ t: 'load', L, R, len: L.length, pos: this.cue }, [L.buffer, R.buffer]);
+    AISTEM.loadFor(this);
     this.rp = this.cue; this.rs = 0; this.rt = performance.now(); this.playing = false;
     this.wave = wave; this.applyTrim();
     this.sync = false;
@@ -1310,7 +1333,7 @@ const UI = {
         <div class="pfader" id="pf${i}"></div><div class="pval">0.00%</div></div></div>
       <div class="row"><button class="bcue" ${A('cue')}>CUE</button><button class="bplay" ${A('play')}>▶ ❚❚</button><button ${A('bjm')}>◀◀ BEAT</button><button ${A('bjp')}>BEAT ▶▶</button></div>
       <div class="row"><button ${A('lhalf')}>½</button><span class="lsz">4</span><button ${A('ldbl')}>×2</button><button ${A('loop')}>LOOP</button><button ${A('lin')}>IN</button><button ${A('lout')}>OUT</button><button ${A('reloop')}>EXIT</button></div>
-      <div class="padtabs"><button ${A('pm.hot')}>HOT CUE</button><button ${A('pm.roll')}>ROLL</button><button ${A('pm.loop')}>LOOP</button><button ${A('pm.jump')}>JUMP</button><button ${A('del')}>DEL</button></div>
+      <div class="padtabs"><button ${A('pm.hot')}>HOT CUE</button><button ${A('pm.roll')}>ROLL</button><button ${A('pm.loop')}>LOOP</button><button ${A('pm.jump')}>JUMP</button><button ${A('pm.stem')}>STEMS</button><button ${A('del')}>DEL</button></div>
       <div class="pads">${[0, 1, 2, 3, 4, 5, 6, 7].map(n => `<button class="pad" ${A('pad' + n)}></button>`).join('')}</div>`;
       (i % 2 === 0 ? $('#colL') : $('#colR')).appendChild(el);
       d.el = el; d.ui = { t: $('.t', el), a: $('.a', el), b: $('.b', el), k: $('.dbpm .k', el), r: $('.dtime .r', el), e: $('.dtime .e', el), tm: $('.dtime', el), ov: $('.ov canvas', el), jog: $('.jog', el), pv: $('.pval', el), lsz: $('.lsz', el), pads: $$('.pad', el), wave: $(`.wrow[data-d="${i}"] canvas`), last: {} };
@@ -1357,12 +1380,13 @@ const UI = {
     k('eject', () => { if (d.playing) { toast('Nejdřív zastavte deck.'); return; } d.eject(); });
     k('lhalf', () => d.loopScale(0.5)); k('ldbl', () => d.loopScale(2));
     k('loop', () => d.autoLoop()); k('lin', () => d.loopIn()); k('lout', () => d.loopOut()); k('reloop', () => d.reloop());
-    for (const pm of ['hot', 'roll', 'loop', 'jump']) k('pm.' + pm, () => { d.padMode = pm; d.del = false; this.deckState(d); });
+    for (const pm of ['hot', 'roll', 'loop', 'jump', 'stem']) k('pm.' + pm, () => { d.padMode = pm; d.del = false; this.deckState(d); });
     k('del', () => { d.del = !d.del; this.deckState(d); });
     for (let n = 0; n < 8; n++) k('pad' + n, () => {
       if (d.padMode === 'hot') d.hotDown(n);
       else if (d.padMode === 'roll') d.rollDown(ROLLS[n]);
       else if (d.padMode === 'loop') d.autoLoop(LOOPS[n]);
+      else if (d.padMode === 'stem') AISTEM.pad(d, n);
       else d.beatJump(JUMPS[n]);
     }, () => { if (d.padMode === 'hot') d.hotUp(); else if (d.padMode === 'roll') d.rollUp(); });
     k('pfl', () => d.setPFL(!d.cueOn));
@@ -1399,17 +1423,18 @@ const UI = {
     on('loop', d.loop.on); on('reloop', d.loop.on); on('lin', d.loop.pendIn); on('del', d.del, 'redon'); on('pfl', d.cueOn, 'warnon');
     on('fx0', fxUnits[0] && fxUnits[0].assign[d.i]); on('fx1', fxUnits[1] && fxUnits[1].assign[d.i]);
     for (const x of ['A', 'T', 'B']) on('xa' + x, d.xa === x);
-    for (const pm of ['hot', 'roll', 'loop', 'jump']) on('pm.' + pm, d.padMode === pm);
+    for (const pm of ['hot', 'roll', 'loop', 'jump', 'stem']) on('pm.' + pm, d.padMode === pm);
     $(`[data-act="d${d.i}.range"]`).textContent = d.range >= 0.5 ? 'WIDE' : '±' + Math.round(d.range * 100) + '%';
     d.ui.lsz.textContent = fracTxt(d.loopBeats);
     d.ui.pads.forEach((b, n) => {
-      b.classList.remove('set'); b.style.background = ''; b.style.color = '';
+      b.classList.remove('set'); b.style.background = ''; b.style.color = ''; b.style.opacity = '';
       if (d.padMode === 'hot') {
         const h = d.hot[n];
         if (h) { b.classList.add('set'); b.style.background = h.c || CUEC[n]; b.textContent = (n + 1) + ' · ' + fmtT(h.p); }
         else b.textContent = d.del ? '—' : String(n + 1);
       } else if (d.padMode === 'roll') { b.textContent = '↻ ' + fracTxt(ROLLS[n]); if (d.rolling === ROLLS[n]) b.style.background = 'var(--acc2)'; }
       else if (d.padMode === 'loop') { b.textContent = fracTxt(LOOPS[n]); if (d.loop.on && Math.abs(d.loopBeats - LOOPS[n]) < 1e-6) { b.style.background = 'var(--ok)'; b.style.color = '#000'; } }
+      else if (d.padMode === 'stem') { const v = AISTEM.padView(d, n); b.textContent = v.t; if (v.bg) { b.style.background = v.bg; b.style.color = '#000'; } b.style.opacity = v.dim ? 0.45 : ''; }
       else b.textContent = (JUMPS[n] > 0 ? '+' : '') + JUMPS[n];
     });
   },
@@ -1661,14 +1686,114 @@ function padDialog(i) {
   });
 }
 
+// ===================== AI stems (vocals / drums / rest) =====================
+const AISTEM = {
+  avail: false, worker: null, queue: [], busy: null, ep: '', ready: false,
+  async check() {
+    try { const r = await fetch('stems/available.json', { cache: 'no-store' }); this.avail = r.ok; } catch (e) { this.avail = false; }
+    return this.avail;
+  },
+  threads() { return self.crossOriginIsolated ? clamp((navigator.hardwareConcurrency || 4) - 1, 1, 4) : 1; },
+  ensureWorker() {
+    if (this.worker) return;
+    this.worker = new Worker('stems/stems-worker.js');
+    this.worker.onmessage = e => this.onMsg(e.data);
+    this.worker.onerror = e => { toast('AI modul se nepodařilo spustit: ' + (e.message || 'chyba')); this.worker = null; this.busy = null; UI.allStates(); this.status(); };
+    this.worker.postMessage({ t: 'init', threads: this.threads(), gpu: true });
+  },
+  enqueue(ids) {
+    if (!this.avail) { toast('AI oddělení stop funguje jen v aplikaci DeckFlow DJ (APK).', 4000); return; }
+    let added = 0;
+    for (const id of ids) {
+      const t = LIB.tracks.get(id); if (!t || t.stems || this.queue.includes(id) || (this.busy && this.busy.id === id)) continue;
+      this.queue.push(id); added++;
+    }
+    if (!added) { toast('Vybrané skladby už stopy mají nebo čekají ve frontě.'); return; }
+    toast(`AI oddělení stop: ${added} skladeb ve frontě. Zpracování běží na pozadí – trvá několik minut na skladbu.`, 5000);
+    this.ensureWorker(); this.next(); this.status();
+  },
+  async next() {
+    if (this.busy || !this.queue.length || !this.worker) return;
+    const id = this.queue.shift(); const t = LIB.tracks.get(id); if (!t) { this.next(); return; }
+    this.busy = { id, a: 0, b: 1, el: 0, title: t.title };
+    this.status(); UI.allStates();
+    try {
+      const rec = await DB.get('blobs', id); if (!rec) throw new Error('soubor chybí');
+      const oc = new OfflineAudioContext(2, 44100, 44100);
+      const ab = await oc.decodeAudioData(await rec.blob.arrayBuffer());
+      const L = ab.getChannelData(0).slice(), R = (ab.numberOfChannels > 1 ? ab.getChannelData(1) : ab.getChannelData(0)).slice();
+      this.worker.postMessage({ t: 'run', id, L, R, sr: ctx.sampleRate }, [L.buffer, R.buffer]);
+    } catch (e) { toast('AI stopy – chyba: ' + e.message); this.busy = null; this.next(); this.status(); }
+  },
+  async onMsg(m) {
+    if (m.t === 'ready') { this.ready = true; this.ep = m.ep; this.thr = m.threads; this.status(); return; }
+    if (m.t === 'prog') { if (this.busy) { this.busy.a = m.a; this.busy.b = m.b; this.busy.el = m.el; } this.status(); decks.forEach(d => d.track && d.track.id === m.id && d.padMode === 'stem' && UI.deckState(d)); return; }
+    if (m.t === 'err') { toast('AI stopy – chyba: ' + m.err, 6000); this.busy = null; this.status(); UI.allStates(); this.next(); return; }
+    if (m.t === 'done') {
+      const t = LIB.tracks.get(m.id);
+      try {
+        await DB.put('stems', { id: m.id, sr: m.sr, VL: m.VL, VR: m.VR, DL: m.DL, DR: m.DR });
+        if (t) { t.stems = true; await LIB.saveMeta(t); }
+        for (const d of decks) if (d.track && d.track.id === m.id) this.loadFor(d);
+        toast(`Stopy hotové: ${t ? t.title : ''} (${Math.round(m.el)} s)`, 4000);
+      } catch (e) { toast('Stopy nelze uložit (málo místa?): ' + e.message, 6000); }
+      this.busy = null; this.status(); UI.allStates(); LIB.render(); this.next();
+    }
+  },
+  status() {
+    const el = $('#aiStat'); if (!el) return;
+    if (!this.busy && !this.queue.length) { el.hidden = true; return; }
+    el.hidden = false;
+    const b = this.busy, pct = b ? Math.round(b.a / b.b * 100) : 0;
+    let eta = ''; if (b && b.a > 0) { const rem = b.el / b.a * (b.b - b.a); eta = ' · ' + fmtT(rem); }
+    el.textContent = `AI ${pct} %${eta}${this.queue.length ? ' (+' + this.queue.length + ')' : ''}`;
+    el.title = b ? `Odděluji stopy: ${b.title} · ${this.ep || 'načítám model'} · vlákna: ${this.thr || '?'}` : '';
+  },
+  async loadFor(d) {
+    d.stem = { v: 1, d: 1, i: 1 };
+    if (!d.track || !d.track.stems) return;
+    const id = d.track.id;
+    const s = await DB.get('stems', id);
+    if (!s || !d.track || d.track.id !== id) return;
+    let { VL, VR, DL, DR } = s;
+    if (s.sr !== d.sr) { const n = d.len; [VL, VR, DL, DR] = [VL, VR, DL, DR].map(x => { const y = new Int16Array(n), k = s.sr / d.sr; for (let i = 0; i < n; i++) { const p = i * k, j = p | 0, f = p - j; y[i] = (x[j] || 0) + ((x[j + 1] || 0) - (x[j] || 0)) * f; } return y; }); }
+    d.send({ t: 'stems', VL, VR, DL, DR }, [VL.buffer, VR.buffer, DL.buffer, DR.buffer]);
+    this.apply(d); UI.deckState(d);
+  },
+  apply(d) { const s = d.stem || { v: 1, d: 1, i: 1 }; d.send({ t: 'stemgain', v: s.v, d: s.d, i: s.i }); UI.deckState(d); },
+  pad(d, n) {
+    if (n === 7) { if (!d.track) return; if (d.track.stems) { toast('Tato skladba už stopy má.'); return; } this.enqueue([d.track.id]); return; }
+    if (!d.track || !d.track.stems) { toast(this.avail ? 'Nejdřív oddělte stopy – pad „AI ODDĚLIT“.' : 'AI stopy jsou dostupné jen v aplikaci APK.'); return; }
+    const s = d.stem || (d.stem = { v: 1, d: 1, i: 1 });
+    if (n === 0) s.v = s.v ? 0 : 1; else if (n === 1) s.d = s.d ? 0 : 1; else if (n === 2) s.i = s.i ? 0 : 1;
+    else if (n === 3) Object.assign(s, { v: 1, d: 1, i: 1 }); else if (n === 4) Object.assign(s, { v: 1, d: 0, i: 0 });
+    else if (n === 5) Object.assign(s, { v: 0, d: 1, i: 1 }); else if (n === 6) Object.assign(s, { v: 0, d: 1, i: 0 });
+    this.apply(d);
+  },
+  padView(d, n) {
+    const has = d.track && d.track.stems, s = d.stem || { v: 1, d: 1, i: 1 };
+    const L = ['🎤 VOKÁLY', '🥁 BICÍ', '🎹 HUDBA', 'VŠE', 'ACAPELLA', 'INSTRUMENTÁL', 'JEN BICÍ', ''];
+    if (n === 7) {
+      if (this.busy && d.track && this.busy.id === d.track.id) return { t: `AI ${Math.round(this.busy.a / this.busy.b * 100)} %`, bg: 'var(--warn)' };
+      if (d.track && this.queue.includes(d.track.id)) return { t: 'AI ve frontě', bg: '' };
+      return { t: has ? 'AI ✓' : 'AI ODDĚLIT', bg: has ? 'var(--ok)' : '' };
+    }
+    if (!has) return { t: L[n], bg: '', dim: true };
+    let on = false;
+    if (n === 0) on = !!s.v; else if (n === 1) on = !!s.d; else if (n === 2) on = !!s.i;
+    else if (n === 3) on = s.v && s.d && s.i; else if (n === 4) on = s.v && !s.d && !s.i; else if (n === 5) on = !s.v && s.d && s.i; else if (n === 6) on = !s.v && s.d && !s.i;
+    return { t: L[n], bg: on ? (n < 3 ? 'var(--acc)' : 'var(--acc2)') : '' };
+  }
+};
+
 // ===================== storage =====================
 const DB = {
   db: null, mem: {},
   async open() {
     try {
       this.db = await new Promise((res, rej) => {
-        const r = indexedDB.open('deckflow-dj', 1);
-        r.onupgradeneeded = () => { const db = r.result; for (const s of ['tracks', 'blobs', 'waves', 'playlists', 'history', 'samples']) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' }); };
+        const r = indexedDB.open('deckflow-dj', 2);
+        r.onupgradeneeded = () => { const db = r.result; for (const s of ['tracks', 'blobs', 'waves', 'playlists', 'history', 'samples', 'stems']) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' }); };
         r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
       });
     } catch (e) { console.warn('IndexedDB unavailable', e); this.db = null; toast('Úložiště není dostupné – knihovna se neuloží.'); }
@@ -1764,6 +1889,7 @@ const LIB = {
       this.worker.onerror = () => { console.warn('worker failed, analysing on main thread'); this.worker = this.mainWorker(wsrc, onRes); for (const [id, job] of this.pending) this.worker.postMessage(job); };
     } else this.worker = this.mainWorker(wsrc, onRes);
     await this.loadSamples();
+    await AISTEM.check();
     this.bindUI(); this.render();
   },
   pending: new Map(),
@@ -1830,7 +1956,7 @@ const LIB = {
     this.history.push(e); DB.put('history', e); if (this.view === 'hist') this.render();
   },
   async deleteTracks(ids) {
-    for (const id of ids) { this.tracks.delete(id); this.cache.delete(id); await DB.del('tracks', id); await DB.del('blobs', id); await DB.del('waves', id); }
+    for (const id of ids) { this.tracks.delete(id); this.cache.delete(id); await DB.del('tracks', id); await DB.del('blobs', id); await DB.del('waves', id); await DB.del('stems', id); }
     for (const pl of this.playlists) { const n = pl.ids.length; pl.ids = pl.ids.filter(x => !ids.includes(x)); if (pl.ids.length !== n) DB.put('playlists', pl); }
     this.sel.clear(); this.render();
   },
@@ -1889,14 +2015,14 @@ const LIB = {
     const ldBtns = (id) => `<td class="ld">${[...Array(nd).keys()].map(i => `<button style="background:${DECKC[i]}" data-ld="${i}" data-id="${id}">${i + 1}</button>`).join('')}</td>`;
     const th = (k, l) => `<th data-k="${k}" class="${this.sort.k === k ? 'sorted' : ''}">${l}${this.sort.k === k ? (this.sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
     const kc = (t) => `<span class="keyc" style="background:${camelotColor(t.camelot)}">${esc(SET.keyNotation === 'camelot' ? t.camelot || '?' : t.key || '?')}</span>`;
-    const row = (t, extra = '', pre = '') => `<tr data-id="${t.id}" class="${this.sel.has(t.id) ? 'sel ' : ''}${loaded.has(t.id) ? 'playing ' : playedToday.has(t.id) ? 'played' : ''}">${ldBtns(t.id)}${pre}<td>${esc(t.title)}</td><td>${esc(t.artist)}</td><td>${t.bpm ? t.bpm.toFixed(1) : ''}</td><td>${kc(t)}</td><td>${esc(t.genre)}</td><td>${fmtT(t.duration)}</td>${extra}</tr>`;
+    const row = (t, extra = '', pre = '') => `<tr data-id="${t.id}" class="${this.sel.has(t.id) ? 'sel ' : ''}${loaded.has(t.id) ? 'playing ' : playedToday.has(t.id) ? 'played' : ''}">${ldBtns(t.id)}${pre}<td>${t.stems ? '<span title="AI stopy připraveny" style="color:var(--ok);font-weight:800">◆ </span>' : ''}${esc(t.title)}</td><td>${esc(t.artist)}</td><td>${t.bpm ? t.bpm.toFixed(1) : ''}</td><td>${kc(t)}</td><td>${esc(t.genre)}</td><td>${fmtT(t.duration)}</td>${extra}</tr>`;
     let html = '', info = '';
     if (this.view === 'col') {
       const list = this.sorted(this.filtered([...this.tracks.values()]));
       info = `${list.length} / ${this.tracks.size} skladeb`;
       if (!this.tracks.size) html = `<div class="empty">Knihovna je prázdná.<br>Klepněte na <b>+ Přidat skladby</b> a vyberte soubory MP3, WAV, FLAC nebo AAC z telefonu či SD karty.<br>Každá skladba se analyzuje (BPM, tónina, beatgrid, barevná vlna) a uloží do aplikace pro offline použití.</div>`;
       else html = `<table class="lib"><thead><tr><th>Načíst</th>${th('title', 'Název')}${th('artist', 'Interpret')}${th('bpm', 'BPM')}${th('camelot', 'Tónina')}${th('genre', 'Žánr')}${th('duration', 'Délka')}</tr></thead><tbody>${list.slice(0, 1500).map(t => row(t)).join('')}</tbody></table>`;
-      if (this.sel.size) info += ` · vybráno ${this.sel.size} <button data-la="addpl">Do playlistu…</button> <button data-la="edit">Upravit</button> <button data-la="del">Smazat</button> <button data-la="none">Zrušit výběr</button>`;
+      if (this.sel.size) info += ` · vybráno ${this.sel.size} <button data-la="addpl">Do playlistu…</button> <button data-la="edit">Upravit</button> <button data-la="ai">AI stopy</button> <button data-la="del">Smazat</button> <button data-la="none">Zrušit výběr</button>`;
     } else if (this.view === 'pl') {
       pll.innerHTML = `<button data-la="newpl">+ Nový playlist</button>` + this.playlists.map(p => `<div class="pl ${p.id === this.plSel ? 'sel' : ''}" data-pl="${p.id}"><span>${esc(p.name)}</span><span style="color:var(--dim)">${p.ids.length}</span></div>`).join('');
       const pl = this.playlists.find(p => p.id === this.plSel);
@@ -1933,6 +2059,7 @@ const LIB = {
     const pl = this.playlists.find(p => p.id === this.plSel);
     if (a === 'none') { this.sel.clear(); this.render(); }
     else if (a === 'del') { if (await askYes(`Smazat ${this.sel.size} skladeb z knihovny?`)) await this.deleteTracks([...this.sel]); }
+    else if (a === 'ai') { AISTEM.enqueue([...this.sel]); this.sel.clear(); this.render(); }
     else if (a === 'edit') { const id = [...this.sel][0]; editTrack(this.tracks.get(id)); }
     else if (a === 'newpl') { const n = await askText('Název playlistu:', 'Playlist ' + (this.playlists.length + 1)); if (n) { const p = { id: uid(), name: n, ids: [], created: Date.now() }; this.playlists.push(p); await DB.put('playlists', p); this.plSel = p.id; this.render(); } }
     else if (a === 'renpl' && pl) { const n = await askText('Nový název:', pl.name); if (n) { pl.name = n; DB.put('playlists', pl); this.render(); } }
@@ -1961,9 +2088,12 @@ function editTrack(t) {
   <div class="fr"><label>BPM</label><input id="eb" type="number" step="0.01" value="${t.bpm}"> ${t.bpmTag ? `<span style="color:var(--dim)">(v tagu souboru: ${t.bpmTag})</span>` : ''}</div>
   <div class="fr"><label>Tónina (Camelot)</label><select id="ek">${KEYS24.map(k => `<option ${k === t.camelot ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
   <p class="note">Soubor: ${esc(t.name)} · ${(t.size / 1048576).toFixed(1)} MB · auto-gain ${t.gainDb > 0 ? '+' : ''}${(t.gainDb || 0).toFixed(1)} dB</p>
-  <div class="acts"><button id="ere">Znovu analyzovat</button><button id="eok" style="background:var(--acc);color:#000">Uložit</button></div>`, b => {
+  ${t.stems ? '<p class="note">◆ AI stopy (vokály / bicí) jsou připravené.</p>' : ''}
+  <div class="acts">${t.stems ? '<button id="edst">Smazat AI stopy</button>' : '<button id="eai">Oddělit AI stopy</button>'}<button id="ere">Znovu analyzovat</button><button id="eok" style="background:var(--acc);color:#000">Uložit</button></div>`, b => {
     $('#eok', b).onclick = () => { t.title = $('#et').value; t.artist = $('#ea').value; t.genre = $('#eg').value; const bp = parseFloat($('#eb').value); if (bp > 30 && bp < 300) t.bpm = bp; const k = $('#ek').value; if (k !== t.camelot) { t.camelot = k; t.key = ''; } LIB.saveMeta(t); closeModal(); LIB.render(); decks.forEach(d => d.track === t && UI.deckLoaded(d)); };
     $('#ere', b).onclick = () => { closeModal(); LIB.reanalyze(t.id); };
+    const ds = $('#edst', b); if (ds) ds.onclick = async () => { await DB.del('stems', t.id); t.stems = false; await LIB.saveMeta(t); closeModal(); LIB.render(); toast('AI stopy smazány'); };
+    const ea = $('#eai', b); if (ea) ea.onclick = () => { closeModal(); AISTEM.enqueue([t.id]); };
   });
 }
 

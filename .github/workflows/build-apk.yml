@@ -16,6 +16,15 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - name: Instalace
         run: npm install
+      - name: AI model (Demucs) a ONNX Runtime
+        run: |
+          mkdir -p /tmp/ai && cd /tmp/ai && npm init -y >/dev/null
+          npm install --no-save --ignore-scripts demucs@1.0.0 onnxruntime-web@1.31.1
+          D=$GITHUB_WORKSPACE/www/stems
+          cp node_modules/demucs/htdemucs.onnx $D/
+          cp node_modules/onnxruntime-web/dist/ort.webgpu.min.js $D/
+          cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm $D/
+          ls -la $D
       - name: Android projekt
         run: |
           npx cap add android

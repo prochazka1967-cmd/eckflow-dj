@@ -10,3 +10,6 @@ Každý push do větve `main` spustí GitHub Actions, které sestaví APK (Capac
 - `www/index.html` – celá aplikace (jeden soubor, funguje i samostatně v Chrome)
 - `native/MidiPlugin.java` – USB MIDI přes Android MIDI API
 - `native/MainActivity.java` – displej nezhasíná, zvuk bez dalšího gesta
+- `www/stems/` – AI oddělení stop (zpěv / bicí / hudba) modelem HTDemucs; model `htdemucs.onnx` a ONNX Runtime se stahují z npm při sestavení (nejsou v repozitáři).
+
+Váhy modelu HTDemucs pocházejí od Meta a jsou určené pro osobní a výzkumné použití.
