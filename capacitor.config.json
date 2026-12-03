@@ -1,0 +1,6 @@
+{
+  "appId": "cz.prochazka.deckflow",
+  "appName": "DeckFlow DJ",
+  "webDir": "www",
+  "android": { "allowMixedContent": false, "backgroundColor": "#0c0e12" }
+}

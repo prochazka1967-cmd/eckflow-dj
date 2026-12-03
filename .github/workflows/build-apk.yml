@@ -1,0 +1,48 @@
+name: Sestavit APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Instalace
+        run: npm install
+      - name: Android projekt
+        run: |
+          npx cap add android
+          npx capacitor-assets generate --android --iconBackgroundColor '#0c0e12' --splashBackgroundColor '#0c0e12' || true
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-feature android:name="android.software.midi" android:required="false" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />#' $M
+          sed -i 's#<application#<application android:requestLegacyExternalStorage="true"#' $M
+          # orientace: telefon i tablet libovolně, aplikace se nerestartuje při otočení
+          sed -i 's#android:configChanges="#android:screenOrientation="fullUser" android:configChanges="#' $M
+          grep -n 'midi\|STORAGE\|Legacy\|AUDIO\|Orientation' $M
+          cp native/MainActivity.java native/MidiPlugin.java android/app/src/main/java/cz/prochazka/deckflow/
+          npx cap sync android
+      - name: Sestavení APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../deckflow-dj.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deckflow-dj-apk
+          path: deckflow-dj.apk
+      - name: Vydání (Release) s APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: DeckFlow DJ 1.0.${{ github.run_number }}
+          body: Stáhněte soubor deckflow-dj.apk níže a otevřete ho v telefonu nebo tabletu.
+          files: deckflow-dj.apk
+          make_latest: true
