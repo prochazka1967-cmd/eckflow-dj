@@ -246,7 +246,7 @@ body.helpmode #app{outline:3px solid var(--warn);outline-offset:-3px}
     <span class="sp"></span>
     <span id="aiStat" hidden style="font-size:12px;color:var(--warn);white-space:nowrap"></span><button id="bRec">● REC</button><span id="recTime">0:00</span>
     <button id="bMidi">MIDI</button>
-    <button id="bHelp" style="font-weight:800;min-width:36px">?</button><button id="bTheme">◐</button>
+    <button id="bInstall" hidden style="background:var(--ok);color:#000;font-weight:700">⤓ Instalovat</button><button id="bHelp" style="font-weight:800;min-width:36px">?</button><button id="bTheme">◐</button>
     <button id="bSet">⚙</button>
     <div class="mvu"><div class="vu" id="topvuL"><canvas></canvas></div><div class="vu" id="topvuR"><canvas></canvas></div></div>
   </header>
@@ -693,6 +693,7 @@ const HELP = {
     bMidi: ['MIDI kontrolér', 'Připojení DJ kontroléru a přiřazení jeho tlačítek (MIDI Learn).'],
     bTheme: ['Barevný režim', 'Tmavý, noční (tlumené barvy) nebo vysoký kontrast pro jasné prostředí.'],
     bSet: ['Nastavení', 'Výstup do sluchátek, automatická hlasitost, formát nahrávky, Automix a další.'],
+    bInstall: ['⤓ Instalovat', 'Nainstaluje DeckFlow DJ do počítače jako aplikaci – ikona ve Startu a na hlavním panelu, vlastní okno, funguje i bez internetu.'],
     bHelp: ['? Nápověda', 'Zapne režim nápovědy: klepnutím na prvek se zobrazí jeho význam. Opětovným klepnutím na ? režim vypnete.'],
     wzIn: ['Přiblížit vlny', 'Zobrazí kratší úsek skladby, podrobněji.'],
     wzOut: ['Oddálit vlny', 'Zobrazí delší úsek skladby.'],
@@ -2466,5 +2467,24 @@ window.addEventListener('unhandledrejection', e => { if ($('#startov')) showStar
 if ($('#jswarn')) $('#jswarn').hidden = true;
 applyLayoutEarly();
 function applyLayoutEarly() { const app = $('#app'); app.dataset.theme = SET.theme; app.dataset.decks = SET.deckCount; }
+
+// ===================== instalovatelná aplikace (PWA) =====================
+const PWA = { prompt: null };
+(function () {
+  const web = /^https?:$/.test(location.protocol) && !NATIVE && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  if (!web || !('serviceWorker' in navigator)) return;
+  try {
+    const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.appendChild(l);
+    navigator.serviceWorker.register('sw.js').then(() => {
+      // po první instalaci service workeru jednou obnovit – zapne vícevláknové AI zpracování
+      if (!navigator.serviceWorker.controller && !sessionStorage.getItem('dfdj.swr') && !window.ctx) {
+        navigator.serviceWorker.ready.then(() => { sessionStorage.setItem('dfdj.swr', '1'); if (!ctx) location.reload(); });
+      }
+    }).catch(e => console.warn('SW', e));
+  } catch (e) { }
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); PWA.prompt = e; const b = $('#bInstall'); if (b) b.hidden = false; });
+  window.addEventListener('appinstalled', () => { const b = $('#bInstall'); if (b) b.hidden = true; toast('DeckFlow DJ je nainstalovaný – najdete ho ve Startu.', 5000); });
+})();
+$('#bInstall').onclick = async () => { if (!PWA.prompt) return; PWA.prompt.prompt(); try { await PWA.prompt.userChoice; } catch (e) { } PWA.prompt = null; $('#bInstall').hidden = true; };
 
 </script></body></html>

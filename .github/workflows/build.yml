@@ -1,4 +1,4 @@
-name: Sestavit aplikace (Android + Windows)
+name: Sestavit aplikace (Android + Windows + web)
 on:
   push:
     branches: [main]
@@ -95,3 +95,25 @@ jobs:
             out/deckflow-dj.apk
             out/DeckFlow-DJ-Setup.exe
           make_latest: true
+
+  pages:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sestavení webové aplikace (PWA) – bez AI modelu
+        run: |
+          mkdir -p site && cp www/index.html site/ && cp pwa/* site/
+          sed -i "s/__BUILD__/${{ github.run_number }}-${GITHUB_SHA::7}/" site/sw.js
+          ls -la site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
