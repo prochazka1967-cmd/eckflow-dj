@@ -223,6 +223,9 @@ body.learn #learnbar{display:flex}
 }
 [data-decks="4"] .wrow{height:40px}
 [data-layout="phone"] #xfmini{position:sticky;bottom:46px;background:var(--panel);z-index:4;padding:6px;border-top:1px solid var(--line)}
+#tip{position:fixed;z-index:80;display:none;max-width:min(320px,90vw);background:#fffbe6;color:#111;border-radius:10px;padding:8px 11px;box-shadow:0 6px 22px #000b;font-size:13px;line-height:1.35;pointer-events:none}
+#tip b{display:block;margin-bottom:2px;font-size:13.5px}
+body.helpmode #app{outline:3px solid var(--warn);outline-offset:-3px}
 </style></head><body>
 <div id="startov">
   <h1>Deck<b>Flow</b> DJ</h1>
@@ -236,15 +239,15 @@ body.learn #learnbar{display:flex}
   <div id="learnbar">MIDI LEARN: <span id="learnmsg">Klepněte na ovládací prvek, pak pohněte prvkem na kontroléru.</span><span style="flex:1"></span><button id="learnclear">Smazat přiřazení prvku</button><button id="learnend">Hotovo</button></div>
   <header id="top">
     <div class="logo">Deck<b>Flow</b></div>
-    <button id="bDecks" title="Počet decků">2 decky</button>
-    <button id="bAuto" title="Automix z vybraného playlistu">AUTOMIX</button>
-    <button id="bLock" class="hidephone" title="Zámek načtení na hrající deck">🔒 LOAD LOCK</button>
-    <button id="bQuant" class="hidephone" title="Kvantizace cue a smyček na doby">Q</button>
+    <button id="bDecks">2 decky</button>
+    <button id="bAuto">AUTOMIX</button>
+    <button id="bLock" class="hidephone">🔒 LOAD LOCK</button>
+    <button id="bQuant" class="hidephone">Q</button>
     <span class="sp"></span>
-    <span id="aiStat" hidden style="font-size:12px;color:var(--warn);white-space:nowrap"></span><button id="bRec" title="Nahrávání setu">● REC</button><span id="recTime">0:00</span>
-    <button id="bMidi" title="MIDI kontrolér">MIDI</button>
-    <button id="bTheme" title="Barevný režim">◐</button>
-    <button id="bSet" title="Nastavení">⚙</button>
+    <span id="aiStat" hidden style="font-size:12px;color:var(--warn);white-space:nowrap"></span><button id="bRec">● REC</button><span id="recTime">0:00</span>
+    <button id="bMidi">MIDI</button>
+    <button id="bHelp" style="font-weight:800;min-width:36px">?</button><button id="bTheme">◐</button>
+    <button id="bSet">⚙</button>
     <div class="mvu"><div class="vu" id="topvuL"><canvas></canvas></div><div class="vu" id="topvuR"><canvas></canvas></div></div>
   </header>
   <section id="waves">
@@ -259,7 +262,7 @@ body.learn #learnbar{display:flex}
     <div id="mixer">
       <div class="strips" id="strips"></div>
       <div class="xfrow"><span style="font-size:11px;color:var(--dim)">A</span><div class="fader h" data-param="xf" id="xf"></div><span style="font-size:11px;color:var(--dim)">B</span>
-        <select id="xfcurve" title="Křivka crossfaderu"><option value="smooth">Plynulá</option><option value="linear">Lineární</option><option value="sharp">Ostrá (scratch)</option></select></div>
+        <select id="xfcurve"><option value="smooth">Plynulá</option><option value="linear">Lineární</option><option value="sharp">Ostrá (scratch)</option></select></div>
     </div>
     <div class="deckcol" id="colR"></div>
   </main>
@@ -628,6 +631,172 @@ self.onmessage = (e) => {
 };
 </script>
 <script>
+// ===================== nápověda v bublinách =====================
+const HELP = {
+  deck: {
+    play: ['▶ ❚❚ Přehrát / pauza', 'Spustí nebo pozastaví skladbu na tomto decku.'],
+    cue: ['CUE – startovní značka', 'Když hraje: vrátí na značku a zastaví. Když stojí: uloží značku na aktuální místo. Na značce hraje, dokud tlačítko držíte.'],
+    sync: ['SYNC', 'Srovná tempo a rytmus tohoto decku s deckem MASTER. Ruční pohyb pitchem SYNC vypne.'],
+    master: ['MASTER', 'Tento deck je vzor tempa – ostatní decky se SYNC se řídí podle něj. Podle něj se počítá i rytmus efektů.'],
+    keylock: ['KEY LOCK – zámek tóniny', 'Při změně tempa zůstane výška zvuku stejná (zpěv nezní jako „Kačer Donald“).'],
+    range: ['Rozsah pitche', 'Kolik procent tempa ovládá svislý posuvník: ±6, 8, 10, 16 % nebo WIDE ±50 %.'],
+    bjm: ['◀◀ BEAT – skok zpět', 'Skočí o několik dob dozadu (podle velikosti smyčky, nejméně 1 doba). Rytmus zůstane zachovaný.'],
+    bjp: ['BEAT ▶▶ – skok vpřed', 'Skočí o několik dob dopředu (podle velikosti smyčky, nejméně 1 doba).'],
+    vinyl: ['VINYL', 'Zapnuto: talíř se chová jako gramofon – dotykem zastavíte a můžete scratchovat. Vypnuto: talíř hrající skladbu jen jemně zrychlí nebo zpomalí.'],
+    slip: ['SLIP', 'Po scratchi, smyčce nebo zastavení talíře skladba pokračuje tam, kde by byla, kdybyste do ní nesahali – neztratíte rytmus.'],
+    brake: ['BRAKE – brzda', 'Skladba se zpomalí a zastaví jako vypnutý gramofon.'],
+    grid: ['GRID – rytmická mřížka', 'Oprava tempa (BPM), posun dob, nastavení 1. doby taktu, klepání tempa (TAP) a nová analýza.'],
+    eject: ['⏏ EJECT', 'Vysune skladbu z decku (jen když nehraje).'],
+    lhalf: ['½ – kratší smyčka', 'Zmenší délku smyčky na polovinu (nejméně 1/16 doby).'],
+    ldbl: ['×2 – delší smyčka', 'Zdvojnásobí délku smyčky (nejvýše 32 dob).'],
+    loop: ['LOOP – smyčka', 'Začne opakovat úsek o délce zobrazené mezi ½ a ×2. Dalším klepnutím smyčku zrušíte.'],
+    lin: ['IN – začátek smyčky', 'Označí začátek ruční smyčky.'],
+    lout: ['OUT – konec smyčky', 'Označí konec ruční smyčky a smyčka se hned zapne.'],
+    reloop: ['EXIT / RELOOP', 'Ukončí běžící smyčku. Když smyčka neběží, znovu ji zapne a skočí na její začátek.'],
+    'pm.hot': ['Pady: HOT CUE', '8 barevných značek ve skladbě. První klepnutí značku uloží, další na ni skočí.'],
+    'pm.roll': ['Pady: ROLL', 'Dokud pad držíte, opakuje se krátký úsek (1/16 až 8 dob). Po puštění skladba pokračuje, jako by se nic nestalo.'],
+    'pm.loop': ['Pady: LOOP', 'Smyčky různé délky (1/4 až 32 dob) jedním klepnutím.'],
+    'pm.jump': ['Pady: JUMP', 'Skoky ve skladbě o −16, −8, −4, −1, +1, +4, +8 a +16 dob.'],
+    'pm.stem': ['Pady: STEMS (AI)', 'Zapínání a vypínání zpěvu, bicích a hudby. Skladbu je nejdřív potřeba zpracovat padem „AI ODDĚLIT“ (jen v APK).'],
+    del: ['DEL – mazání značek', 'Zapněte DEL a klepněte na pad s HOT CUE – značka se smaže.'],
+    pfl: ['🎧 CUE – předposlech', 'Pustí tento kanál do sluchátek, takže si můžete poslechnout další skladbu dřív, než ji pustíte lidem.'],
+    fx0: ['FX1', 'Pošle tento kanál do efektové jednotky 1.'],
+    fx1: ['FX2', 'Pošle tento kanál do efektové jednotky 2.'],
+    xaA: ['Crossfader: strana A', 'Kanál hraje, když je crossfader vlevo.'],
+    xaT: ['Crossfader: THRU', 'Crossfader kanál neovlivňuje – hraje pořád (řídí ho jen jeho fader).'],
+    xaB: ['Crossfader: strana B', 'Kanál hraje, když je crossfader vpravo.'],
+    jog: ['Jog – talíř', 'Otáčením posunete skladbu. Střed talíře = scratch (při VINYL), okraj = jemné zrychlení/zpomalení pro dorovnání rytmu. Když deck stojí, otáčením hledáte místo.'],
+  },
+  param: {
+    trim: ['Gain – vstupní hlasitost', 'Dorovná hlasité a tiché skladby. Střed = beze změny. Dvojklik vrátí na střed.'],
+    hi: ['Hi – výšky', 'Ekvalizér výšek (činely, sykavky). Úplně vlevo = výšky úplně ztlumené.'],
+    mid: ['Mid – středy', 'Ekvalizér středů (zpěv, melodie). Úplně vlevo = středy úplně ztlumené.'],
+    low: ['Low – basy', 'Ekvalizér basů (kopák, basa). Úplně vlevo = basy ztlumené – při přechodu stáhněte basy u jedné skladby, ať se nepřekrývají.'],
+    flt: ['Filtr', 'Doleva ubírá výšky (zvuk jako „za zdí“), doprava ubírá basy (tenký zvuk). Uprostřed vypnuto.'],
+    vol: ['Fader kanálu', 'Hlasitost kanálu. Vedle je ukazatel úrovně: zelená v pořádku, žlutá hlasitě, červená přebuzení.'],
+    pitch: ['Pitch – tempo', 'Zrychlení nebo zpomalení skladby. Nahoru = pomaleji, dolů = rychleji (jako na DJ přehrávačích). Dvojklik vrátí na 0 %.'],
+    master: ['Master', 'Celková hlasitost výstupu do reproduktorů.'],
+    cuemix: ['Cue / Master', 'Co slyšíte ve sluchátkách: vlevo jen předposlech (🎧 CUE), vpravo hlavní mix.'],
+    phones: ['Sluchátka', 'Hlasitost sluchátek.'],
+    'smp.vol': ['Sampler', 'Hlasitost zvuků ze sampleru.'],
+    xf: ['Crossfader', 'Prolínání mezi stranou A (vlevo) a B (vpravo). Dvojklik vrátí doprostřed.'],
+    'fx.mix': ['Dry/Wet', 'Poměr původního zvuku a efektu. Vlevo jen původní zvuk, vpravo jen efekt.'],
+    'fx.prm': ['Parametr efektu', 'Síla efektu – délka dozvuku, zpětná vazba ozvěny, hloubka vlnění.'],
+  },
+  fxt: { echo: 'Ozvěna v rytmu skladby.', delay: 'Stereo ozvěna, která přeskakuje mezi levým a pravým kanálem.', reverb: 'Dozvuk – zvuk jako ve velkém sále.', flanger: 'Kmitající „tryskáčový“ zvuk.', phaser: 'Plynulé vlnění zvuku.', filter: 'Filtr, který se v rytmu otevírá a zavírá.' },
+  id: {
+    bDecks: ['Počet decků', 'Přepíná mezi 2 a 4 přehrávači.'],
+    bAuto: ['AUTOMIX', 'Aplikace sama přehrává skladby z vybraného playlistu (nebo kolekce) a plynule je prolíná.'],
+    bLock: ['LOAD LOCK', 'Zámek: nedovolí omylem načíst novou skladbu na deck, který právě hraje.'],
+    bQuant: ['Q – kvantizace', 'Značky, smyčky a skoky se přichytí na nejbližší dobu, aby seděly do rytmu.'],
+    bRec: ['REC – nahrávání', 'Spustí nebo zastaví nahrávání celého mixu. Po zastavení ho uložíte do zařízení.'],
+    bMidi: ['MIDI kontrolér', 'Připojení DJ kontroléru a přiřazení jeho tlačítek (MIDI Learn).'],
+    bTheme: ['Barevný režim', 'Tmavý, noční (tlumené barvy) nebo vysoký kontrast pro jasné prostředí.'],
+    bSet: ['Nastavení', 'Výstup do sluchátek, automatická hlasitost, formát nahrávky, Automix a další.'],
+    bHelp: ['? Nápověda', 'Zapne režim nápovědy: klepnutím na prvek se zobrazí jeho význam. Opětovným klepnutím na ? režim vypnete.'],
+    wzIn: ['Přiblížit vlny', 'Zobrazí kratší úsek skladby, podrobněji.'],
+    wzOut: ['Oddálit vlny', 'Zobrazí delší úsek skladby.'],
+    xfcurve: ['Křivka crossfaderu', 'Plynulá = běžné míchání, Lineární = obě skladby nahlas uprostřed, Ostrá = pro scratch (zvuk naskočí hned na kraji).'],
+    bImport: ['+ Přidat skladby', 'Nahraje hudbu z telefonu (MP3, WAV, FLAC, AAC) a zjistí tempo, tóninu a rytmus.'],
+    lSearch: ['Hledání', 'Hledá v názvu, interpretovi, žánru a albu.'],
+    lBmin: ['BPM od', 'Ukáže jen skladby s tempem od této hodnoty.'],
+    lBmax: ['BPM do', 'Ukáže jen skladby s tempem do této hodnoty.'],
+    lKey: ['Filtr tóniny', '„Ladí s deckem X“ ukáže skladby, jejichž tónina harmonicky sedí ke skladbě na decku. Nebo vyberte konkrétní tóninu (Camelot).'],
+    lGenre: ['Filtr žánru', 'Ukáže jen skladby zvoleného žánru.'],
+    aiStat: ['AI zpracování', 'Průběh oddělování stop a odhad zbývajícího času. V závorce počet skladeb ve frontě.'],
+    recTime: ['Délka nahrávky', 'Jak dlouho už nahráváte.'],
+  },
+  cls: [
+    ['.wrow', 'Barevná vlna skladby', 'Červená = basy, zelená = středy, modrá = výšky. Svislé čáry jsou doby (výrazné = začátek taktu). Prstem můžete vlnu táhnout (scratch).'],
+    ['.ov', 'Přehled celé skladby', 'Klepnutím skočíte na jiné místo. Ztmavená část už dohrála, barevné čárky jsou značky.'],
+    ['.dbpm', 'Tempo a tónina', 'Velké číslo = aktuální tempo (BPM). Pod ním tónina (Camelot) a změna tempa v %.'],
+    ['.dtime', 'Čas', 'Nahoře zbývající čas, dole uplynulý. Posledních 30 s bliká červeně.'],
+    ['.dtitle', 'Skladba na decku', 'Název a interpret načtené skladby.'],
+    ['.lsz', 'Délka smyčky', 'Kolik dob má smyčka (mění se tlačítky ½ a ×2).'],
+    ['.pval', 'Změna tempa', 'O kolik procent je skladba zrychlená nebo zpomalená.'],
+    ['.vu', 'Ukazatel úrovně', 'Zelená v pořádku, žlutá hlasitě, červená přebuzení – ztlumte.'],
+    ['.keyc', 'Tónina (Camelot)', 'Skladby se stejným číslem nebo o 1 vedle (8A, 7A, 9A, 8B) spolu harmonicky ladí.'],
+    ['.pl', 'Playlist / den', 'Klepnutím zobrazíte jeho skladby.'],
+  ],
+  la: { addpl: 'Přidá označené skladby do playlistu.', edit: 'Úprava názvu, interpreta, žánru, BPM a tóniny.', ai: 'Zařadí označené skladby do AI oddělení stop (zpěv / bicí / hudba).', del: 'Smaže označené skladby z aplikace.', none: 'Zruší označení.', newpl: 'Vytvoří nový playlist.', renpl: 'Přejmenuje playlist.', delpl: 'Smaže playlist (skladby zůstanou v kolekci).', rmpl: 'Odebere označené skladby z playlistu.', exph: 'Uloží seznam zahraných skladeb do tabulky CSV.', h2pl: 'Vytvoří z historie dne nový playlist.' },
+  lv: { col: ['Kolekce', 'Všechny skladby v aplikaci.'], pl: ['Playlisty', 'Vaše seznamy skladeb – i pro Automix.'], hist: ['Historie', 'Co jste který den hráli.'] },
+  tab: { decks: ['Decky', 'Přehrávače s talíři a pady.'], mixer: ['Mixer', 'Ekvalizéry, filtry, fadery a sluchátka.'], fx: ['FX / Sampler', 'Efekty a zvuky do mixu.'], lib: ['Knihovna', 'Skladby, playlisty a historie.'] },
+};
+function helpFor(el) {
+  let n;
+  if ((n = el.closest('[data-act]'))) {
+    const a = n.dataset.act; let m;
+    if ((m = a.match(/^d(\d)\.(.+)$/))) {
+      const d = decks[+m[1]], k = m[2];
+      if (k.startsWith('pad')) return padHelp(d, +k.slice(3));
+      const h = HELP.deck[k]; if (h) return [h[0] + ` (deck ${+m[1] + 1})`, h[1]];
+    }
+    if ((m = a.match(/^fx(\d)\.(on|t\.(\w+)|b\.(\d))$/))) {
+      if (m[2] === 'on') return [`FX ${+m[1] + 1} – ON`, 'Zapne nebo vypne efekt. Pokud není vybrán žádný kanál, použije se deck MASTER.'];
+      if (m[3]) return [FXTYPES[m[3]], HELP.fxt[m[3]]];
+      return ['Délka v dobách', 'Rychlost efektu v rytmu skladby – např. 1/2 = ozvěna každou půldobu.'];
+    }
+    if ((m = a.match(/^smp\.p(\d+)$/))) { const p = SAMP.pads[+m[1]]; return [`Sampler: ${p.name}`, { oneshot: 'Klepnutím zahraje celý zvuk.', gate: 'Hraje, jen dokud pad držíte.', loop: 'Klepnutím zapnete smyčku, dalším klepnutím vypnete.' }[p.mode] + ' Vlastní zvuk nastavíte přes UPRAVIT PADY.']; }
+    if (a === 'smp.edit') return ['UPRAVIT PADY', 'Zapněte a klepněte na pad – můžete mu dát vlastní zvuk, název a režim přehrávání.'];
+    if (a === 'smp.stop') return ['STOP VŠE', 'Zastaví všechny hrající zvuky sampleru.'];
+    if (a === 'g.rec') return HELP.id.bRec;
+  }
+  if ((n = el.closest('[data-param]'))) {
+    const p = n.dataset.param.replace(/^d\d\./, '').replace(/^fx\d\./, 'fx.'); if (HELP.param[p]) return HELP.param[p];
+  }
+  if ((n = el.closest('[data-jog]'))) return HELP.deck.jog;
+  if ((n = el.closest('[data-ld]'))) return [`Načíst do decku ${+n.dataset.ld + 1}`, 'Načte tuto skladbu do zvoleného decku.'];
+  if ((n = el.closest('[data-la]'))) return [n.textContent.trim(), HELP.la[n.dataset.la] || ''];
+  if ((n = el.closest('[data-lv]'))) return HELP.lv[n.dataset.lv];
+  if ((n = el.closest('[data-fv]'))) return n.dataset.fv === 'fx' ? ['Efekty', 'Dvě efektové jednotky.'] : ['Sampler', '16 padů se zvuky do mixu.'];
+  if ((n = el.closest('#tabsnav [data-tab]'))) return HELP.tab[n.dataset.tab];
+  if ((n = el.closest('[data-mv]'))) return ['Pořadí', 'Posune skladbu v playlistu nahoru nebo dolů.'];
+  if ((n = el.closest('th[data-k]'))) return ['Řazení', 'Klepnutím seřadíte podle tohoto sloupce, dalším klepnutím obráceně.'];
+  if ((n = el.closest('tr[data-id]'))) return ['Skladba', 'Klepnutím ji označíte (pak se ukážou tlačítka akcí). Dvojklikem otevřete úpravu. ◆ = má AI stopy.'];
+  for (const [sel, t, d] of HELP.cls) if (el.closest(sel)) return [t, d];
+  if ((n = el.closest('[id]')) && HELP.id[n.id]) return HELP.id[n.id];
+  return null;
+}
+function padHelp(d, i) {
+  const k = `Pad ${i + 1} (deck ${d.i + 1})`;
+  if (d.padMode === 'hot') return d.hot[i] ? [k + ' – HOT CUE', `Skočí na uloženou značku (${fmtT(d.hot[i].p)}). Smažete ji přes DEL.`] : [k + ' – HOT CUE', 'Prázdný: klepnutím uložíte značku na aktuální místo skladby.'];
+  if (d.padMode === 'roll') return [k + ' – ROLL ' + fracTxt(ROLLS[i]), 'Dokud pad držíte, opakuje se úsek této délky. Po puštění skladba pokračuje v rytmu.'];
+  if (d.padMode === 'loop') return [k + ' – smyčka ' + fracTxt(LOOPS[i]), 'Zapne smyčku této délky (v dobách). Dalším klepnutím ji zrušíte.'];
+  if (d.padMode === 'jump') return [k + ' – skok ' + (JUMPS[i] > 0 ? '+' : '') + JUMPS[i], 'Skočí o tolik dob vpřed nebo vzad, rytmus zůstane zachovaný.'];
+  const S = [['🎤 VOKÁLY', 'Zapne/vypne zpěv.'], ['🥁 BICÍ', 'Zapne/vypne bicí.'], ['🎹 HUDBA', 'Zapne/vypne zbytek hudby (basa, melodie…).'], ['VŠE', 'Vrátí původní skladbu.'], ['ACAPELLA', 'Hraje jen zpěv.'], ['INSTRUMENTÁL', 'Hraje vše kromě zpěvu.'], ['JEN BICÍ', 'Hraje jen bicí.'], ['AI ODDĚLIT', 'Spustí AI rozdělení skladby na zpěv, bicí a hudbu (jen v APK, trvá několik minut).']];
+  return [k + ' – ' + S[i][0], S[i][1]];
+}
+const TIP = {
+  el: null, t: 0, help: false,
+  show(target, x, y) {
+    const h = helpFor(target); if (!h) { this.hide(); return false; }
+    if (!this.el) { this.el = document.createElement('div'); this.el.id = 'tip'; document.body.appendChild(this.el); }
+    this.el.innerHTML = `<b>${esc(h[0])}</b><span>${esc(h[1])}</span>`; this.el.style.display = 'block';
+    const r = target.getBoundingClientRect(), tw = this.el.offsetWidth, th = this.el.offsetHeight;
+    let left = clamp(r.left + r.width / 2 - tw / 2, 6, innerWidth - tw - 6), top = r.top - th - 8;
+    if (top < 6) top = Math.min(innerHeight - th - 6, r.bottom + 8);
+    this.el.style.left = left + 'px'; this.el.style.top = top + 'px';
+    return true;
+  },
+  hide() { if (this.el) this.el.style.display = 'none'; clearTimeout(this.t); },
+  toggle() { this.help = !this.help; document.body.classList.toggle('helpmode', this.help); $('#bHelp').classList.toggle('warnon', this.help); this.hide(); if (this.help) toast('Nápověda: klepněte na libovolný prvek. Vypnete ji znovu tlačítkem ?', 3500); }
+};
+// help mode: a tap shows the bubble instead of triggering the control
+['pointerdown', 'click', 'dblclick', 'pointerup', 'mousedown', 'touchstart'].forEach(ev => document.addEventListener(ev, e => {
+  if (!TIP.help) return;
+  const t = e.target; if (t.closest('#bHelp') || t.closest('#modal') || t.closest('#tip')) return;
+  e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+  if (ev === 'pointerdown') TIP.show(t.closest('[data-act],[data-param],[data-jog],[data-ld],[data-la],[data-lv],[data-fv],[data-tab],button,canvas,select,input,td,th,.dbpm,.dtime,.dtitle,.lsz,.pval,.vu,.keyc,.pl,[id]') || t) || TIP.hide();
+}, { capture: true, passive: false }));
+// mouse hover (computer)
+document.addEventListener('pointerover', e => {
+  if (e.pointerType !== 'mouse' || TIP.help) return;
+  clearTimeout(TIP.t); const t = e.target;
+  TIP.t = setTimeout(() => TIP.show(t), 550);
+});
+document.addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && !TIP.help) TIP.hide(); });
+document.addEventListener('pointerdown', e => { if (!TIP.help && e.pointerType === 'mouse') TIP.hide(); }, true);
+
 'use strict';
 // ===================== core utils, params, controls =====================
 const $ = (s, r = document) => r.querySelector(s);
@@ -1503,6 +1672,7 @@ const UI = {
     $('#bQuant').onclick = () => { SET.quantize = !SET.quantize; saveSet(); this.globalState(); };
     $('#bTheme').onclick = () => { const T = ['dark', 'night', 'contrast'], j = (T.indexOf(SET.theme) + 1) % T.length; SET.theme = T[j]; saveSet(); applyLayout(); toast({ dark: 'Tmavý režim', night: 'Noční režim (tlumené barvy)', contrast: 'Vysoký kontrast' }[SET.theme]); };
     $('#bSet').onclick = () => settingsDialog();
+    $('#bHelp').onclick = () => TIP.toggle();
     $('#bMidi').onclick = () => MIDI.dialog();
     $('#bAuto').onclick = () => AUTO.toggle();
     $('#wzIn').onclick = () => { SET.zoom = Math.min(4, SET.zoom * 1.4); saveSet(); };
